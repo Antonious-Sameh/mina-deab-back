@@ -11,6 +11,7 @@ const {
   updateSession,
   deleteSession,
   getSessionSheet,
+  getSessionHistory,
   submitAttendance,
 } = require('../controllers/session.controller');
 
@@ -35,6 +36,9 @@ router.delete('/:id', deleteSession);
 
 // GET /api/sessions/:id/sheet
 router.get('/:id/sheet', getSessionSheet);
+
+// GET /api/sessions/:id/history  (read-only: previous حصص of the same month)
+router.get('/:id/history', getSessionHistory);
 
 // POST /api/sessions/:id/attendance
 router.post('/:id/attendance', validate(submitAttendanceSchema), submitAttendance);

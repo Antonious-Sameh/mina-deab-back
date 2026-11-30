@@ -166,6 +166,50 @@ const getSessionSheet = asyncHandler(async (req, res) => {
   return success(res, { session, month, group, sheet });
 });
 
+// ── GET /api/sessions/:id/history ──────────────────────────────────────────────
+// Read-only summary data for the attendance sheet: the PREVIOUS حصص of the
+// SAME month (and therefore the same group) and each student's recorded status
+// in them. "Previous" = created before this session (same order the sessions
+// list uses: createdAt, then _id), so the current session is never included.
+// Reuses the existing Attendance records — nothing new is stored. One query for
+// the month's sessions + one for their attendance, regardless of group size.
+// Response: { sessions: [{_id,name,date}] oldest→newest,
+//             records:  { [studentId]: { [sessionId]: 'present'|'absent' } } }
+const getSessionHistory = asyncHandler(async (req, res) => {
+  const session = await ClassSession.findById(req.params.id).select('month group createdAt').lean();
+  if (!session) return notFound(res, 'الحصة غير موجودة');
+
+  const monthSessions = await ClassSession
+    .find({ month: session.month })
+    .sort({ createdAt: 1, _id: 1 })
+    .select('_id name date')
+    .lean();
+
+  const currentIdx = monthSessions.findIndex((s) => s._id.equals(session._id));
+  const previous = currentIdx === -1 ? [] : monthSessions.slice(0, currentIdx);
+
+  if (!previous.length) return success(res, { sessions: [], records: {} });
+
+  // group + date use the existing { group, date } index; session narrows it to
+  // exactly these حصص (a different حصة on the same date is not included).
+  const attendance = await Attendance
+    .find({
+      group:   session.group,
+      date:    { $in: [...new Set(previous.map((s) => s.date))] },
+      session: { $in: previous.map((s) => s._id) },
+    })
+    .select('student session status')
+    .lean();
+
+  const records = {};
+  attendance.forEach((r) => {
+    const sid = r.student.toString();
+    (records[sid] = records[sid] || {})[r.session.toString()] = r.status;
+  });
+
+  return success(res, { sessions: previous, records });
+});
+
 // ── POST /api/sessions/:id/attendance ──────────────────────────────────────────
 // Body: { records: [{ studentId, status }] }
 // Upserts into the SAME Attendance collection used everywhere else in the
@@ -209,5 +253,6 @@ module.exports = {
   updateSession,
   deleteSession,
   getSessionSheet,
+  getSessionHistory,
   submitAttendance,
 };
